@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0c0f13">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Caza del Éter: Umbral de Ceniza — caza de monstruos 3D procedural en tu navegador.">
+  <title>Caza del Éter: Umbral de Ceniza</title>
+  <link rel="stylesheet" href="styles/main.css">
+
+  <!--
+    THREE.JS VÍA CDN + FALLBACK LOCAL DOCUMENTADO
+    Primario : CDN jsDelivr (abajo). Alternativa: unpkg
+              https://unpkg.com/three@0.160.1/build/three.module.js
+    Fallback : este proyecto incluye vendor/three/three.module.js (r160, MIT).
+              Para jugar 100% sin conexión (o si el CDN falla), cambia la
+              entrada "three" del import map por:
+                "./vendor/three/three.module.js"
+    Safari 16.4+ / Chrome / Edge / Firefox (los import maps son necesarios).
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <noscript>
+    <p style="color:#e8e2d6; padding:2rem; font-family:serif;">
+      Caza del Éter necesita JavaScript para generar el mundo procedural.
+    </p>
+  </noscript>
+
+  <!-- Pantalla de arranque -->
+  <div id="boot">
+    <div class="boot-inner">
+      <h1>CAZA DEL ÉTER</h1>
+      <p class="boot-sub">Umbral de Ceniza</p>
+      <p class="boot-msg" id="boot-msg">Tejiendo el Valle de Brasa…</p>
+      <div class="boot-bar"><div class="boot-fill"></div></div>
+      <p id="boot-error" class="boot-error"></p>
+    </div>
+  </div>
+
+  <canvas id="game-canvas"></canvas>
+
+  <!-- ============================ HUD ============================ -->
+  <div id="hud">
+    <div class="hud-top-left">
+      <div id="objective">—</div>
+      <div id="timer">--:--</div>
+    </div>
+
+    <div id="compass"><div id="compass-inner"></div></div>
+
+    <div id="monster-plate">
+      <div class="mp-head">
+        <span id="monster-name">Ignisaurio de Ceniza</span>
+        <span id="monster-state" class="state"></span>
+      </div>
+      <div class="mp-bar"><div id="monster-hp-fill"></div></div>
+    </div>
+
+    <div class="hud-player">
+      <div class="bar hp"><div id="hp-fill"></div></div>
+      <div class="bar stam"><div id="stam-fill"></div></div>
+      <div class="sharp-row">
+        <div class="sharp-bar"><div id="sharp-fill"></div></div>
+        <span id="sharp-name">Blanco</span>
+      </div>
+      <div class="items-row">
+        <span class="item">POCIÓN <b id="potion-count">5</b></span>
+        <span class="item">TRAMPA <b id="trap-count">1</b></span>
+        <span id="faint-pips" title="Desmayos"></span>
+      </div>
+    </div>
+
+    <div id="controls-hint">
+      <b>WASD</b> mover · <b>Ratón</b> cámara · <b>Clic izq/Espacio</b> ataque ligero ·
+      <b>Clic der</b> pesado · <b>mantener clic der/E</b> guardia ·
+      <b>Shift</b> toque=esquiva / mantener=esprintar · <b>Q</b> fijar objetivo ·
+      <b>R</b> poción · <b>T</b> afilar · <b>F</b> interactuar · <b>Rueda</b> zoom · <b>Esc</b> pausa
+    </div>
+
+    <div id="loot-log"></div>
+    <div id="interact-prompt"></div>
+    <div id="lock-reticle"></div>
+    <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
+    <div id="dmg-layer"></div>
+  </div>
+
+  <!-- Capas de efecto -->
+  <div id="vignette"></div>
+  <div id="low-hp"></div>
+  <div id="hit-flash"></div>
+
+  <!-- ==================== Controles táctiles ==================== -->
+  <div id="touch-ui">
+    <div id="joystick"><div id="joystick-knob"></div></div>
+    <div id="touch-look"></div>
+    <div id="touch-buttons">
+      <button data-btn="lock" title="Fijar objetivo">◎</button>
+      <button data-btn="sharpen" title="Afilar">AFL</button>
+      <button data-btn="interact" title="Usar">USAR</button>
+      <button data-btn="potion" title="Poción">POC</button>
+      <button data-btn="dodge" title="Esquivar">ESQ</button>
+      <button data-btn="heavy" title="Golpe pesado (mantener: guardia)">PES</button>
+      <button data-btn="light" title="Ataque ligero">ATQ</button>
+    </div>
+  </div>
+
+  <!-- ==================== Pantallas ==================== -->
+  <div id="title-screen" class="screen">
+    <div class="title-inner">
+      <p class="title-eyebrow">El Gremio despacha a un Rastreador al</p>
+      <h1>CAZA DEL ÉTER</h1>
+      <p class="title-sub">Umbral de Ceniza</p>
+      <p class="title-flavor">
+        El Éter de Ceniza ha despertado a los Colosos de Falla. Sigue las huellas
+        luminosas, rompe sus partes, abate o captura a la presa y forja tu equipo
+        en el campamento del Valle de Brasa.
+      </p>
+      <button id="btn-start" class="btn primary big">Nueva cacería</button>
+      <div id="title-records"></div>
+      <p class="title-controls">
+        Teclado+ratón: WASD · ratón cámara · clic izq atacar · clic der pesado/guardia ·
+        Shift esquivar · Q fijar · R poción · T afilar · F interactuar —
+        en iPad los controles táctiles aparecen solos.
+      </p>
+    </div>
+  </div>
+
+  <div id="pause-screen" class="screen">
+    <div class="panel">
+      <h2>Pausa</h2>
+      <div class="settings">
+        <label>Calidad
+          <select id="sel-quality">
+            <option value="low">Bajo (tablets modestas)</option>
+            <option value="medium">Medio</option>
+            <option value="high">Alto</option>
+          </select>
+        </label>
+        <label>Sensibilidad de cámara <input type="range" id="rng-sens" min="0.4" max="2" step="0.1" value="1"></label>
+        <label class="check"><input type="checkbox" id="chk-shake" checked> Sacudida de cámara</label>
+        <label class="check"><input type="checkbox" id="chk-sfx" checked> Sonido</label>
+      </div>
+      <div class="btn-row">
+        <button id="btn-resume" class="btn primary">Reanudar</button>
+        <button id="btn-restart" class="btn">Reiniciar misión</button>
+        <button id="btn-title" class="btn">Volver al título</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="forge-screen" class="screen">
+    <div class="panel wide">
+      <h2>Campamento · Forja del Gremio</h2>
+      <div id="forge-tabs" class="tabs">
+        <button data-tab="arma" class="active">Arma</button>
+        <button data-tab="armadura">Armadura</button>
+        <button data-tab="materiales">Materiales</button>
+      </div>
+      <div id="forge-body"></div>
+      <div class="btn-row">
+        <button id="btn-forge-close" class="btn primary">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="end-screen" class="screen">
+    <div class="panel">
+      <h2 id="end-title" class="win">¡Cacería completada!</h2>
+      <p id="end-sub"></p>
+      <ul id="end-rewards"></ul>
+      <div class="btn-row">
+        <button id="btn-end-retry" class="btn">Reintentar</button>
+        <button id="btn-end-forge" class="btn">Forjar en el campamento</button>
+        <button id="btn-end-title" class="btn primary">Volver al título</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Preflight del CDN + arranque del juego -->
+  <script type="module">
+    const err = document.getElementById('boot-error');
+    try {
+      // Comprueba que el import map resuelve 'three' (CDN) antes de cargar el juego.
+      await import('three');
+      document.getElementById('boot-msg').textContent = 'Despertando al Ignisaurio…';
+      await import('./src/main.js');
+    } catch (e) {
+      console.error('[boot]', e);
+      err.innerHTML = 'No se pudo cargar Three.js desde el CDN.<br>' +
+        'Sin conexión: cambia "three" del import map a <b>./vendor/three/three.module.js</b> ' +
+        '(ya incluido en el proyecto) y recarga. Ver README.md.';
+      err.classList.add('show');
+    }
+  </script>
+</body>
+</html>
